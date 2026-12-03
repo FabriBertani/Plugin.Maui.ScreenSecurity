@@ -7,6 +7,8 @@ internal class ScreenshotProtectionManager
 {
     private static UITextField? _secureTextField = null;
     private static UIView? _view = null;
+    private static UIWindow? _protectedWindow = null;
+    private static bool _isProtectionActive = false;
 
     internal static void HandleScreenshotProtection(bool enabled, bool throwErrors, UIWindow? window = null)
     {
@@ -33,66 +35,93 @@ internal class ScreenshotProtectionManager
                         if (window is null)
                             return;
 
-                        _secureTextField = new UITextField();
+                        if (_isProtectionActive)
+                            return;
 
-                        var color = IOSHelpers.GetCurrentTheme() == ThemeStyle.Light ? UIColor.White : UIColor.Black;
+                        if (_protectedWindow is not null && _protectedWindow != window)
+                            return;
+
+                        var isNewTextField = _secureTextField is null;
+
+                        if (isNewTextField)
+                            _secureTextField = new UITextField();
+
+                        var color = IOSHelpers.GetCurrentTheme() == ThemeStyle.Light
+                            ? UIColor.White
+                            : UIColor.Black;
 
                         _view = new UIView(window.Bounds)
                         {
                             BackgroundColor = color
                         };
 
-                        _secureTextField.SecureTextEntry = true;
+                        _secureTextField!.SecureTextEntry = true;
 
-                        window.AddSubview(_secureTextField);
-                        window.AddSubview(_view);
+                        if (isNewTextField)
+                        {
+                            window.AddSubview(_secureTextField);
+                            window.AddSubview(_view);
 
-                        window.Layer.SuperLayer?.AddSublayer(_secureTextField.Layer);
-                        _secureTextField.Layer.Sublayers?.Last().AddSublayer(window.Layer);
+                            window.Layer.SuperLayer?.AddSublayer(_secureTextField.Layer);
+                            _secureTextField.Layer.Sublayers?.Last().AddSublayer(window.Layer);
+
+                            _protectedWindow = window;
+                        }
+                        else
+                        {
+                            window.AddSubview(_view);
+                        }
 
                         _secureTextField.LeftView = _view;
                         _secureTextField.LeftViewMode = UITextFieldViewMode.Always;
+
+                        _isProtectionActive = true;
                     }
                     else
                     {
-                        if (_secureTextField is not null)
-                            _secureTextField.SecureTextEntry = false;
-
-                        if (_view is null)
-                            return;
-
-                        _view.Layer.RemoveFromSuperLayer();
-                        _view.RemoveFromSuperview();
+                        RemoveScreenshotProtection();
                     }
                 }
                 else
                 {
-                    if (window is not null)
-                    {
-                        _secureTextField = new()
-                        {
-                            UserInteractionEnabled = false
-                        };
-
-                        UIViewController? rootViewController = GetRootPresentedViewController(window);
-
-                        rootViewController?.View?.AddSubview(_secureTextField);
-                        window.MakeKeyAndVisible();
-
-                        window.Layer.SuperLayer?.AddSublayer(_secureTextField.Layer);
-
-                        _secureTextField.Layer.Sublayers?[0].AddSublayer(window.Layer);
-                    }
-
-                    if (_secureTextField is null)
-                        return;
-
                     if (preventScreenshot)
-                        _secureTextField.SecureTextEntry = preventScreenshot;
+                    {
+                        if (window is not null)
+                        {
+                            if (_isProtectionActive)
+                                return;
+
+                            if (_protectedWindow is not null && _protectedWindow != window)
+                                return;
+
+                            var isNewTextField = _secureTextField is null;
+
+                            if (isNewTextField)
+                            {
+                                _secureTextField = new UITextField
+                                {
+                                    UserInteractionEnabled = false
+                                };
+
+                                UIViewController? rootViewController = GetRootPresentedViewController(window);
+
+                                rootViewController?.View?.AddSubview(_secureTextField);
+                                window.MakeKeyAndVisible();
+
+                                window.Layer.SuperLayer?.AddSublayer(_secureTextField.Layer);
+
+                                _secureTextField.Layer.Sublayers?[0].AddSublayer(window.Layer);
+
+                                _protectedWindow = window;
+                            }
+
+                            _secureTextField!.SecureTextEntry = true;
+                            _isProtectionActive = true;
+                        }
+                    }
                     else
                     {
-                        _secureTextField.SecureTextEntry = false;
-                        _secureTextField = null;
+                        RemoveScreenshotProtection();
                     }
                 }
             }
@@ -101,6 +130,30 @@ internal class ScreenshotProtectionManager
                 ErrorsHandler.HandleException(nameof(SetScreenshotProtection), throwErrors, ex);
             }
         });
+    }
+
+    /// <summary>
+    /// Disables screenshot protection while keeping the secure UITextField attached.
+    /// Removing the field can cause UIKit selection-layout crashes when the app enters background.
+    /// </summary>
+    private static void RemoveScreenshotProtection()
+    {
+        var secureTextField = _secureTextField;
+
+        if (secureTextField is null || !_isProtectionActive)
+            return;
+
+        secureTextField.SecureTextEntry = false;
+
+        // Detach the background view without removing the secure UITextField.
+        secureTextField.LeftView = null;
+
+        var view = _view;
+
+        _view = null;
+        _isProtectionActive = false;
+
+        view?.RemoveFromSuperview();
     }
 
     private static UIViewController? GetRootPresentedViewController(UIWindow window)
