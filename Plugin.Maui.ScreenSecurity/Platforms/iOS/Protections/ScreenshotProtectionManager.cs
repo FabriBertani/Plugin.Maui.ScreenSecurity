@@ -8,6 +8,7 @@ internal class ScreenshotProtectionManager
     private static UITextField? _secureTextField = null;
     private static UIView? _view = null;
     private static UIWindow? _protectedWindow = null;
+    private static Application? _themeApplication = null;
     private static bool _isProtectionActive = false;
 
     internal static void HandleScreenshotProtection(bool enabled, bool throwErrors, UIWindow? window = null)
@@ -44,15 +45,17 @@ internal class ScreenshotProtectionManager
                         var isNewTextField = _secureTextField is null;
 
                         if (isNewTextField)
-                            _secureTextField = new UITextField();
-
-                        var color = IOSHelpers.GetCurrentTheme() == ThemeStyle.Light
-                            ? UIColor.White
-                            : UIColor.Black;
+                        {
+                            _secureTextField = new ScreenshotSecureTextField
+                            {
+                                UserInteractionEnabled = false
+                            };
+                        }
 
                         _view = new UIView(window.Bounds)
                         {
-                            BackgroundColor = color
+                            BackgroundColor = IOSHelpers.ColorForTheme(Application.Current?.RequestedTheme ?? AppTheme.Light),
+                            UserInteractionEnabled = false
                         };
 
                         _secureTextField!.SecureTextEntry = true;
@@ -62,6 +65,8 @@ internal class ScreenshotProtectionManager
                             window.AddSubview(_secureTextField);
                             window.AddSubview(_view);
 
+                            // The field stays zero-sized so its plate is not drawn over the app.
+                            // The window layer moves into the secure sublayer, which is omitted from captures.
                             window.Layer.SuperLayer?.AddSublayer(_secureTextField.Layer);
                             _secureTextField.Layer.Sublayers?.Last().AddSublayer(window.Layer);
 
@@ -75,6 +80,7 @@ internal class ScreenshotProtectionManager
                         _secureTextField.LeftView = _view;
                         _secureTextField.LeftViewMode = UITextFieldViewMode.Always;
 
+                        SubscribeToThemeChanges();
                         _isProtectionActive = true;
                     }
                     else
@@ -138,6 +144,8 @@ internal class ScreenshotProtectionManager
     /// </summary>
     private static void RemoveScreenshotProtection()
     {
+        UnsubscribeFromThemeChanges();
+
         var secureTextField = _secureTextField;
 
         if (secureTextField is null || !_isProtectionActive)
@@ -154,6 +162,39 @@ internal class ScreenshotProtectionManager
         _isProtectionActive = false;
 
         view?.RemoveFromSuperview();
+    }
+
+    private static void SubscribeToThemeChanges()
+    {
+        var app = Application.Current;
+
+        if (app is null || _themeApplication == app)
+            return;
+
+        UnsubscribeFromThemeChanges();
+
+        app.RequestedThemeChanged += OnRequestedThemeChanged;
+        _themeApplication = app;
+    }
+
+    private static void UnsubscribeFromThemeChanges()
+    {
+        if (_themeApplication is null)
+            return;
+
+        _themeApplication.RequestedThemeChanged -= OnRequestedThemeChanged;
+        _themeApplication = null;
+    }
+
+    private static void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e)
+    {
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (_view is null)
+                return;
+
+            _view.BackgroundColor = IOSHelpers.ColorForTheme(e.RequestedTheme);
+        });
     }
 
     private static UIViewController? GetRootPresentedViewController(UIWindow window)

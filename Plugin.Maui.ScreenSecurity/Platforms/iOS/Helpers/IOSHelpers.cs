@@ -45,4 +45,9 @@ internal static class IOSHelpers
         return Application.Current?.RequestedTheme == AppTheme.Dark
             ? ThemeStyle.Dark : ThemeStyle.Light;
     }
+
+    internal static UIColor ColorForTheme(AppTheme theme)
+    {
+        return theme == AppTheme.Dark ? UIColor.Black : UIColor.White;
+    }
 }
