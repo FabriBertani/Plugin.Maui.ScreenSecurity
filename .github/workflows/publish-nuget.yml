@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
+      - .github/workflows/publish-nuget.yml
 
 permissions:
   contents: read
@@ -32,6 +33,17 @@ jobs:
           version_at() {
             git show "$1:$file" | sed -n 's:.*<PackageVersion>\([^<]*\)</PackageVersion>.*:\1:p' | head -n 1 | tr -d '[:space:]'
           }
+
+          # One-time publish. PackageVersion stays 1.4.0.
+          new="$(version_at "$GITHUB_SHA")"
+          if [[ -z "$new" ]]; then
+            echo "PackageVersion is missing."
+            exit 1
+          fi
+          echo "Publishing $new without a version comparison."
+          echo "version=$new" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          exit 0
 
           if [[ "$BEFORE" =~ ^0+$ ]]; then
             echo "No previous commit on this branch."
@@ -77,11 +89,27 @@ jobs:
             10.0.x
             11.0.x
 
+      - name: Free disk space
+        shell: pwsh
+        run: |
+          Write-Host "Free space before: $([math]::Round((Get-PSDrive C).Free / 1GB, 2)) GB"
+          foreach ($path in @($env:AGENT_TOOLSDIRECTORY, 'C:\hostedtoolcache')) {
+            if ($path -and (Test-Path -LiteralPath $path)) {
+              Write-Host "Removing $path"
+              Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+          Write-Host "Free space after: $([math]::Round((Get-PSDrive C).Free / 1GB, 2)) GB"
+
       - name: Install MAUI workloads
         shell: pwsh
         run: |
           $sdks = dotnet --list-sdks | ForEach-Object { ($_ -split '\s+')[0] }
-          foreach ($sdk in $sdks) {
+          $selected = $sdks |
+            Where-Object { [int]($_ -split '\.')[0] -in 9, 10, 11 } |
+            Group-Object { ($_ -split '\.')[0] } |
+            ForEach-Object { $_.Group | Sort-Object { [version]$_ } | Select-Object -Last 1 }
+          foreach ($sdk in $selected) {
             Write-Host "Installing MAUI workload for SDK $sdk"
             @"
           {
@@ -101,6 +129,7 @@ jobs:
           -c Release
           -o artifacts
           -p:ContinuousIntegrationBuild=true
+          -p:CheckEolWorkloads=false
 
       - name: NuGet login
         uses: NuGet/login@v1
