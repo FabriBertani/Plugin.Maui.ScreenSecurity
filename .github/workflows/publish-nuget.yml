@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
+      - .github/workflows/publish-nuget.yml
 
 permissions:
   contents: read
@@ -32,6 +33,17 @@ jobs:
           version_at() {
             git show "$1:$file" | sed -n 's:.*<PackageVersion>\([^<]*\)</PackageVersion>.*:\1:p' | head -n 1 | tr -d '[:space:]'
           }
+
+          # One-time publish. PackageVersion stays 1.4.0.
+          new="$(version_at "$GITHUB_SHA")"
+          if [[ -z "$new" ]]; then
+            echo "PackageVersion is missing."
+            exit 1
+          fi
+          echo "Publishing $new without a version comparison."
+          echo "version=$new" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          exit 0
 
           if [[ "$BEFORE" =~ ^0+$ ]]; then
             echo "No previous commit on this branch."
@@ -118,6 +130,7 @@ jobs:
           -o artifacts
           -p:ContinuousIntegrationBuild=true
           -p:CheckEolWorkloads=false
+          -p:GeneratePackageOnBuild=false
 
       - name: NuGet login
         uses: NuGet/login@v1
