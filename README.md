@@ -16,6 +16,7 @@
 
 ### What's new?
 - Added .NET MAUI 11 support to all platforms.
+- Dropped .NET MAUI 9 targets. .NET 9 apps should remain on the latest package release that includes .NET 9 assets.
 - Updated sample projects.
 - Fixed iOS crashes and color issues when taking screenshots.
 - Added a GitHub Actions workflow for NuGet publishing to improve transparency and traceability.

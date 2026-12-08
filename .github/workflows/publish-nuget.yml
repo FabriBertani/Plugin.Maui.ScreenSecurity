@@ -73,7 +73,6 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
-            9.0.x
             10.0.x
             11.0.x
 
@@ -94,7 +93,7 @@ jobs:
         run: |
           $sdks = dotnet --list-sdks | ForEach-Object { ($_ -split '\s+')[0] }
           $selected = $sdks |
-            Where-Object { [int]($_ -split '\.')[0] -in 9, 10, 11 } |
+            Where-Object { [int]($_ -split '\.')[0] -in 10, 11 } |
             Group-Object { ($_ -split '\.')[0] } |
             ForEach-Object { $_.Group | Sort-Object { [version]$_ } | Select-Object -Last 1 } |
             Sort-Object { [version]$_ }
@@ -126,7 +125,7 @@ jobs:
 
           $sdks = dotnet --list-sdks | ForEach-Object { ($_ -split '\s+')[0] }
           $selected = $sdks |
-            Where-Object { [int]($_ -split '\.')[0] -in 9, 10, 11 } |
+            Where-Object { [int]($_ -split '\.')[0] -in 10, 11 } |
             Group-Object { ($_ -split '\.')[0] } |
             ForEach-Object { $_.Group | Sort-Object { [version]$_ } | Select-Object -Last 1 } |
             Sort-Object { [version]$_ }
@@ -146,7 +145,7 @@ jobs:
             }
           }
           "@ | Set-Content -Path global.json -Encoding utf8
-            dotnet pack $project -c Release -o "pack-parts/$major" -p:ContinuousIntegrationBuild=true -p:CheckEolWorkloads=false -p:GeneratePackageOnBuild=false "-p:TargetFrameworks=$joined"
+            dotnet pack $project -c Release -o "pack-parts/$major" -p:ContinuousIntegrationBuild=true -p:GeneratePackageOnBuild=false "-p:TargetFrameworks=$joined"
             if ($LASTEXITCODE -ne 0) { throw "Pack failed for SDK $sdk" }
           }
           Remove-Item global.json -ErrorAction SilentlyContinue
