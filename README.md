@@ -8,25 +8,27 @@
 ## Platforms supported
 | Platform          |   Version   |
 |-------------------|:-----------:|
-| .Net MAUI Android | API 21+     |
+| .Net MAUI Android | API 26+     |
 | .Net MAUI iOS.    | iOS 15.0+   |
 | Windows           | 10.0.17763+ |
 
-## Version 1.3.1
+## Version 1.4.0
 
 ### What's new?
-- Removed .NET MAUI 8 platform support.
-- Added .NET MAUI 10 support to all platforms.
-- Removed implementation finalisers.
-- Added protection checks.
-- Fixed .NET MAUI 10 blur issues on iOS
+- Added .NET MAUI 11 support to all platforms.
+- Updated sample projects.
+- Fixed iOS crashes and color issues when taking screenshots.
+- Added a GitHub Actions workflow for NuGet publishing to improve transparency and traceability.
 
-Click [here](https://github.com/FabriBertani/Plugin.Maui.ScreenSecurity/releases/tag/v1.3.1) to see the full Changelog!
+**Breaking Change :exclamation:**
+- Bumped minimum Android SDK version to 26 (Android 8.0).
+
+See the [full changelog for v1.4.0 here](https://github.com/FabriBertani/Plugin.Maui.ScreenSecurity/releases/tag/v1.4.0).
 
 ## Installation
 `Plugin.Maui.ScreenSecurity` is available via NuGet, grab the latest package and install it on your solution:
 
-    dotnet add package Plugin.Maui.ScreenSecurity --version 1.3.1
+    dotnet add package Plugin.Maui.ScreenSecurity --version 1.4.0
 
 Initialize the plugin in your `MauiProgram` class:
 
@@ -222,3 +224,4 @@ Plugin.Maui.ScreenSecurity is licensed under [MIT](https://github.com/FabriBerta
 * **[Goran Karacic](https://github.com/Gogzs)** for the iOS 17 fix.
 * **[fabien367](https://github.com/fabien367)** for the iOS leak fix.
 * **[johnbickler](https://github.com/johnbickler)** for the `CALayerInvalid` layer cycle crash on iOS 16 and .NET MAUI 10 blur issues fixes.
+* **[gsgou](https://github.com/gsgou)** for the iOS crashes during screenshot protection teardown fix.

@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
+    paths-ignore:
+      - "**.md"
 
 permissions:
   contents: read

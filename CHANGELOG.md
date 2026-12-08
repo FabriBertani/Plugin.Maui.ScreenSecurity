@@ -1,5 +1,20 @@
 # Changelog
 
+# 1.4.0 (2026/12/08)
+[Full Changelog](https://github.com/FabriBertani/Plugin.Maui.ScreenSecurity/compare/v1.3.1...v1.4.0)
+
+**Fixed bugs:**
+- Merged [#75 Fix iOS crashes during screenshot protection teardown](https://github.com/FabriBertani/Plugin.Maui.ScreenSecurity/pull/75) PR by [gsgou](https://github.com/gsgou).
+- Fixed [#77 Screenshot prevention on iOS (light system theme) appears to show white/black rather than all white](https://github.com/FabriBertani/Plugin.Maui.ScreenSecurity/pull/77).
+
+**Implemented enhancements:**
+- Added .NET MAUI 11 support to all platforms.
+- Updated sample projects.
+- Added a GitHub Actions workflow for NuGet publishing to improve transparency and traceability.
+
+**Breaking changes:**
+- Bumped minimum Android SDK version to 26.
+
 ## 1.3.1 (2026/08/16)
 [Full Changelog](https://github.com/FabriBertani/Plugin.Maui.ScreenSecurity/compare/v1.3.0...v1.3.1)
 
