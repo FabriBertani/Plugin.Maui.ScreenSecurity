@@ -1,0 +1,116 @@
+name: Publish NuGet
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare PackageVersion
+        id: check
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          file="Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj"
+
+          version_at() {
+            git show "$1:$file" | sed -n 's:.*<PackageVersion>\([^<]*\)</PackageVersion>.*:\1:p' | head -n 1 | tr -d '[:space:]'
+          }
+
+          if [[ "$BEFORE" =~ ^0+$ ]]; then
+            echo "No previous commit on this branch."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          old="$(version_at "$BEFORE")"
+          new="$(version_at "$GITHUB_SHA")"
+
+          if [[ -z "$old" || -z "$new" ]]; then
+            echo "PackageVersion is missing in one of the two commits."
+            exit 1
+          fi
+
+          echo "PackageVersion: $old -> $new"
+          echo "version=$new" >> "$GITHUB_OUTPUT"
+
+          if [[ "$old" != "$new" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  pack-and-publish:
+    needs: version
+    if: needs.version.outputs.changed == 'true'
+    runs-on: windows-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            9.0.x
+            10.0.x
+            11.0.x
+
+      - name: Install MAUI workloads
+        shell: pwsh
+        run: |
+          $sdks = dotnet --list-sdks | ForEach-Object { ($_ -split '\s+')[0] }
+          foreach ($sdk in $sdks) {
+            Write-Host "Installing MAUI workload for SDK $sdk"
+            @"
+          {
+            "sdk": {
+              "version": "$sdk",
+              "rollForward": "disable"
+            }
+          }
+          "@ | Set-Content -Path global.json -Encoding utf8
+            dotnet workload install maui
+          }
+          Remove-Item global.json
+
+      - name: Pack plugin ${{ needs.version.outputs.version }}
+        run: >
+          dotnet pack Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
+          -c Release
+          -o artifacts
+          -p:ContinuousIntegrationBuild=true
+
+      - name: NuGet login
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Publish to NuGet
+        run: >
+          dotnet nuget push artifacts/*.nupkg
+          --api-key ${{ steps.login.outputs.NUGET_API_KEY }}
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate
