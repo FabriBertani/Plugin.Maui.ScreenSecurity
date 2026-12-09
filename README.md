@@ -16,6 +16,7 @@
 
 ### What's new?
 - Added .NET MAUI 11 support to all platforms.
+- .NET MAUI 9 support is available in the separate [Plugin.Maui.ScreenSecurity.Legacy](https://www.nuget.org/packages/Plugin.Maui.ScreenSecurity.Legacy) package.
 - Updated sample projects.
 - Fixed iOS crashes and color issues when taking screenshots.
 - Added a GitHub Actions workflow for NuGet publishing to improve transparency and traceability.
