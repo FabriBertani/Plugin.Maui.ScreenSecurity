@@ -10,55 +10,55 @@ permissions:
   contents: read
 
 jobs:
-  version:
-    runs-on: ubuntu-latest
-    outputs:
-      changed: ${{ steps.check.outputs.changed }}
-      version: ${{ steps.check.outputs.version }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+  # version:
+  #   runs-on: ubuntu-latest
+  #   outputs:
+  #     changed: ${{ steps.check.outputs.changed }}
+  #     version: ${{ steps.check.outputs.version }}
+  #   steps:
+  #     - name: Checkout
+  #       uses: actions/checkout@v7
+  #       with:
+  #         fetch-depth: 0
 
-      - name: Compare PackageVersion
-        id: check
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          file="Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj"
+  #     - name: Compare PackageVersion
+  #       id: check
+  #       env:
+  #         BEFORE: ${{ github.event.before }}
+  #       run: |
+  #         set -euo pipefail
+  #         file="Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj"
 
-          version_at() {
-            git show "$1:$file" | sed -n 's:.*<PackageVersion>\([^<]*\)</PackageVersion>.*:\1:p' | head -n 1 | tr -d '[:space:]'
-          }
+  #         version_at() {
+  #           git show "$1:$file" | sed -n 's:.*<PackageVersion>\([^<]*\)</PackageVersion>.*:\1:p' | head -n 1 | tr -d '[:space:]'
+  #         }
 
-          if [[ "$BEFORE" =~ ^0+$ ]]; then
-            echo "No previous commit on this branch."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+  #         if [[ "$BEFORE" =~ ^0+$ ]]; then
+  #           echo "No previous commit on this branch."
+  #           echo "changed=false" >> "$GITHUB_OUTPUT"
+  #           exit 0
+  #         fi
 
-          old="$(version_at "$BEFORE")"
-          new="$(version_at "$GITHUB_SHA")"
+  #         old="$(version_at "$BEFORE")"
+  #         new="$(version_at "$GITHUB_SHA")"
 
-          if [[ -z "$old" || -z "$new" ]]; then
-            echo "PackageVersion is missing in one of the two commits."
-            exit 1
-          fi
+  #         if [[ -z "$old" || -z "$new" ]]; then
+  #           echo "PackageVersion is missing in one of the two commits."
+  #           exit 1
+  #         fi
 
-          echo "PackageVersion: $old -> $new"
-          echo "version=$new" >> "$GITHUB_OUTPUT"
+  #         echo "PackageVersion: $old -> $new"
+  #         echo "version=$new" >> "$GITHUB_OUTPUT"
 
-          if [[ "$old" != "$new" ]]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          fi
+  #         if [[ "$old" != "$new" ]]; then
+  #           echo "changed=true" >> "$GITHUB_OUTPUT"
+  #         else
+  #           echo "changed=false" >> "$GITHUB_OUTPUT"
+  #         fi
 
   pack-and-publish:
-    needs: version
-    if: needs.version.outputs.changed == 'true'
+    # needs: version
+    # if: needs.version.outputs.changed == 'true'
     runs-on: windows-latest
     permissions:
       id-token: write
@@ -77,14 +77,14 @@ jobs:
       - name: Install MAUI workloads
         run: dotnet workload install maui
 
-      - name: Build plugin ${{ needs.version.outputs.version }}
+      - name: Build plugin 1.4.0
         run: >
           dotnet build Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
           -c Release
           -p:ContinuousIntegrationBuild=true
           -p:GeneratePackageOnBuild=false
 
-      - name: Pack plugin ${{ needs.version.outputs.version }}
+      - name: Pack plugin 1.4.0
         run: >
           dotnet pack Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
           -c Release
