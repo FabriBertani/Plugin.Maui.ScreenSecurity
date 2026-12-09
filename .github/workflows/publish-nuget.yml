@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
+      - .github/workflows/publish-nuget.yml
 
 permissions:
   contents: read
@@ -32,6 +33,17 @@ jobs:
           version_at() {
             git show "$1:$file" | sed -n 's:.*<PackageVersion>\([^<]*\)</PackageVersion>.*:\1:p' | head -n 1 | tr -d '[:space:]'
           }
+
+          # One-time publish of the current package. PackageVersion stays 1.4.0.
+          new="$(version_at "$GITHUB_SHA")"
+          if [[ -z "$new" ]]; then
+            echo "PackageVersion is missing."
+            exit 1
+          fi
+          echo "Publishing $new without a version comparison."
+          echo "version=$new" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          exit 0
 
           if [[ "$BEFORE" =~ ^0+$ ]]; then
             echo "No previous commit on this branch."
@@ -76,30 +88,175 @@ jobs:
             10.0.x
             11.0.x
 
-      - name: Install MAUI workloads
+      - name: Free disk space
         shell: pwsh
         run: |
-          $sdks = dotnet --list-sdks | ForEach-Object { ($_ -split '\s+')[0] }
-          foreach ($sdk in $sdks) {
-            Write-Host "Installing MAUI workload for SDK $sdk"
-            @"
-          {
-            "sdk": {
-              "version": "$sdk",
-              "rollForward": "disable"
+          function Show-FreeSpace([string]$Label) {
+            $free = [math]::Round((Get-PSDrive C).Free / 1GB, 2)
+            Write-Host "$Label : $free GB free on C:"
+          }
+
+          Show-FreeSpace 'Before cleanup'
+          $toolRoots = @('C:\hostedtoolcache\windows')
+          if ($env:AGENT_TOOLSDIRECTORY) { $toolRoots += $env:AGENT_TOOLSDIRECTORY }
+          foreach ($root in $toolRoots | Select-Object -Unique) {
+            if (-not (Test-Path -LiteralPath $root)) { continue }
+            Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -ne 'dotnet' } |
+              ForEach-Object {
+                Write-Host "Removing $($_.FullName)"
+                Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+              }
+          }
+
+          foreach ($path in @(
+              'C:\Android',
+              'C:\Program Files\Android',
+              'C:\Program Files (x86)\Android',
+              'C:\ProgramData\Package Cache'
+            )) {
+            if (Test-Path -LiteralPath $path) {
+              Write-Host "Removing $path"
+              Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
             }
           }
-          "@ | Set-Content -Path global.json -Encoding utf8
-            dotnet workload install maui
-          }
-          Remove-Item global.json
+          Show-FreeSpace 'After cleanup'
 
       - name: Pack plugin ${{ needs.version.outputs.version }}
-        run: >
-          dotnet pack Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
-          -c Release
-          -o artifacts
-          -p:ContinuousIntegrationBuild=true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = 'Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj'
+
+          function Show-FreeSpace([string]$Label) {
+            $free = [math]::Round((Get-PSDrive C).Free / 1GB, 2)
+            Write-Host "$Label : $free GB free on C:"
+          }
+
+          function Set-SdkPin([string]$Sdk) {
+            @{
+              sdk = @{
+                version = $Sdk
+                rollForward = 'disable'
+              }
+            } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+          }
+
+          function Invoke-DotNet {
+            param([Parameter(ValueFromRemainingArguments = $true)][string[]]$DotNetArgs)
+            & dotnet @DotNetArgs
+            if ($LASTEXITCODE -ne 0) { throw "dotnet $($DotNetArgs -join ' ') failed with exit code $LASTEXITCODE" }
+          }
+
+          function Clear-PackSpace {
+            foreach ($dir in @('bin', 'obj')) {
+              $path = Join-Path 'Plugin.Maui.ScreenSecurity' $dir
+              if (Test-Path $path) { Remove-Item $path -Recurse -Force }
+            }
+            Invoke-DotNet nuget locals all --clear
+          }
+
+          $savedGlobalJson = 'global.json.repo-backup'
+          if (Test-Path global.json) { Copy-Item global.json $savedGlobalJson -Force }
+
+          $tfms = dotnet msbuild $project -getProperty:TargetFrameworks -nologo |
+            ForEach-Object { $_.Trim() } |
+            Where-Object { $_ -match '^net\d' } |
+            ForEach-Object { $_ -split ';' } |
+            Where-Object { $_ }
+          if (-not $tfms) { throw 'Could not read TargetFrameworks.' }
+
+          $sdks = dotnet --list-sdks | ForEach-Object { ($_ -split '\s+')[0] }
+          $selected = $sdks |
+            Where-Object { [int]($_ -split '\.')[0] -in 10, 11 } |
+            Group-Object { ($_ -split '\.')[0] } |
+            ForEach-Object { $_.Group | Sort-Object { [version]$_ } | Select-Object -Last 1 } |
+            Sort-Object { [version]$_ }
+          if (-not $selected) { throw 'No .NET 10 or .NET 11 SDK is installed.' }
+
+          New-Item pack-parts -ItemType Directory -Force | Out-Null
+          foreach ($sdk in $selected) {
+            $major = ($sdk -split '\.')[0]
+            $group = @($tfms | Where-Object { $_ -match "^net$major(\.|-)" })
+            if (-not $group) { continue }
+            $joined = $group -join ';'
+            Show-FreeSpace "Before net$major"
+            Write-Host "Installing MAUI workload for SDK $sdk ($joined)"
+            Set-SdkPin $sdk
+            Invoke-DotNet workload install maui
+            Write-Host "Packing net$major with SDK $sdk"
+            Invoke-DotNet pack $project -c Release -o "pack-parts/$major" -p:ContinuousIntegrationBuild=true -p:GeneratePackageOnBuild=false "-p:TargetFrameworks=$joined"
+            Write-Host "Removing MAUI workload for SDK $sdk"
+            Invoke-DotNet workload uninstall maui
+            Invoke-DotNet workload clean
+            Clear-PackSpace
+            Show-FreeSpace "After net$major"
+          }
+
+          if (Test-Path $savedGlobalJson) {
+            Move-Item $savedGlobalJson global.json -Force
+          } else {
+            Remove-Item global.json -ErrorAction SilentlyContinue
+          }
+
+          Add-Type -AssemblyName System.IO.Compression
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $packages = @(Get-ChildItem pack-parts -Recurse -Filter *.nupkg | Where-Object { $_.Name -notlike '*.snupkg' } | Sort-Object FullName)
+          if (-not $packages) { throw 'No packages were produced.' }
+          $work = Join-Path $pwd 'pack-parts/_merge'
+          New-Item $work -ItemType Directory -Force | Out-Null
+          for ($i = 0; $i -lt $packages.Count; $i++) {
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($packages[$i].FullName, (Join-Path $work "$i"))
+          }
+          $base = Join-Path $work '0'
+          if ($packages.Count -gt 1) {
+            [xml]$xml = Get-Content (Join-Path $base 'Plugin.Maui.ScreenSecurity.nuspec')
+            $nsUri = $xml.DocumentElement.NamespaceURI
+            $ns = New-Object System.Xml.XmlNamespaceManager($xml.NameTable)
+            if ($nsUri) { $ns.AddNamespace('n', $nsUri) }
+            $depsQuery = if ($nsUri) { '//n:dependencies' } else { '//dependencies' }
+            $groupQuery = if ($nsUri) { 'n:group' } else { 'group' }
+            $deps = $xml.SelectSingleNode($depsQuery, $ns)
+            if (-not $deps) { throw 'Package nuspec has no dependencies element.' }
+            $existing = @{}
+            foreach ($present in @($deps.SelectNodes($groupQuery, $ns))) {
+              $existing[[string]$present.GetAttribute('targetFramework')] = $true
+            }
+            for ($i = 1; $i -lt $packages.Count; $i++) {
+              $otherRoot = Join-Path $work "$i"
+              $lib = Join-Path $otherRoot 'lib'
+              if (Test-Path $lib) {
+                $destLib = Join-Path $base 'lib'
+                New-Item $destLib -ItemType Directory -Force | Out-Null
+                Copy-Item -Path (Join-Path $lib '*') -Destination $destLib -Recurse -Force
+              }
+              [xml]$other = Get-Content (Join-Path $otherRoot 'Plugin.Maui.ScreenSecurity.nuspec')
+              $otherNs = New-Object System.Xml.XmlNamespaceManager($other.NameTable)
+              if ($other.DocumentElement.NamespaceURI) { $otherNs.AddNamespace('n', $other.DocumentElement.NamespaceURI) }
+              $otherDeps = $other.SelectSingleNode($depsQuery, $otherNs)
+              foreach ($group in @($otherDeps.SelectNodes($groupQuery, $otherNs))) {
+                $key = [string]$group.GetAttribute('targetFramework')
+                if ($existing.ContainsKey($key)) { continue }
+                [void]$deps.AppendChild($xml.ImportNode($group, $true))
+                $existing[$key] = $true
+              }
+            }
+            $xml.Save((Join-Path $base 'Plugin.Maui.ScreenSecurity.nuspec'))
+          }
+          New-Item artifacts -ItemType Directory -Force | Out-Null
+          $outPkg = Join-Path (Join-Path $pwd 'artifacts') $packages[0].Name
+          if (Test-Path $outPkg) { Remove-Item $outPkg }
+          $zip = [System.IO.Compression.ZipFile]::Open($outPkg, 'Create')
+          try {
+            Get-ChildItem $base -Recurse -File | ForEach-Object {
+              $relative = $_.FullName.Substring($base.Length).TrimStart('\', '/') -replace '\\', '/'
+              [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $relative)
+            }
+          }
+          finally {
+            $zip.Dispose()
+          }
+          Write-Host "Created $outPkg"
 
       - name: NuGet login
         uses: NuGet/login@v1
