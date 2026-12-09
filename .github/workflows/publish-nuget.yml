@@ -77,12 +77,21 @@ jobs:
       - name: Install MAUI workloads
         run: dotnet workload install maui
 
+      - name: Build plugin ${{ needs.version.outputs.version }}
+        run: >
+          dotnet build Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
+          -c Release
+          -p:ContinuousIntegrationBuild=true
+          -p:GeneratePackageOnBuild=false
+
       - name: Pack plugin ${{ needs.version.outputs.version }}
         run: >
           dotnet pack Plugin.Maui.ScreenSecurity/Plugin.Maui.ScreenSecurity.csproj
           -c Release
           -o artifacts
+          --no-build
           -p:ContinuousIntegrationBuild=true
+          -p:GeneratePackageOnBuild=false
 
       - name: NuGet login
         uses: NuGet/login@v1
